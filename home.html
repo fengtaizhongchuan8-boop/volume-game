@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>音量維持ゲーム</title>
+<style>
+  body {
+    margin: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    font-family: 'Segoe UI', sans-serif;
+    color: white;
+    background: linear-gradient(135deg, #74b9ff, #a29bfe);
+    overflow: hidden;
+    position: relative;
+    text-align: center;
+  }
+
+  /* 🌈 背景のゆらぎ */
+  body::before {
+    content: "";
+    position: absolute;
+    top: -50%;
+    left: -50%;
+    width: 200%;
+    height: 200%;
+    background: radial-gradient(circle at 30% 40%, rgba(255,255,255,0.2), transparent 60%),
+                radial-gradient(circle at 70% 60%, rgba(255,255,255,0.15), transparent 60%);
+    animation: moveBg 12s ease-in-out infinite alternate;
+    z-index: 0;
+  }
+
+  @keyframes moveBg {
+    0% { transform: translate(0,0); }
+    100% { transform: translate(5%,5%); }
+  }
+
+  h1 {
+    font-size: 3em;
+    margin-bottom: 20px;
+    position: relative;
+    z-index: 1;
+    text-shadow: 0 4px 10px rgba(0,0,0,0.4);
+    animation: glow 2s ease-in-out infinite alternate;
+  }
+
+  @keyframes glow {
+    0% { text-shadow: 0 0 10px #ffffff, 0 0 20px #74b9ff; }
+    100% { text-shadow: 0 0 20px #ffffff, 0 0 40px #a29bfe; }
+  }
+
+  p {
+    font-size: 1.2em;
+    margin-bottom: 40px;
+    position: relative;
+    z-index: 1;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.3);
+  }
+
+  button {
+    font-size: 1.5em;
+    padding: 14px 50px;
+    border: none;
+    border-radius: 40px;
+    cursor: pointer;
+    color: white;
+    background: linear-gradient(90deg, #00cec9, #81ecec);
+    box-shadow: 0 8px 20px rgba(0,0,0,0.25);
+    transition: all 0.3s ease;
+    position: relative;
+    z-index: 1;
+    animation: float 3s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+
+  button:hover {
+    transform: scale(1.1);
+    background: linear-gradient(90deg, #81ecec, #00cec9);
+    box-shadow: 0 12px 25px rgba(0,0,0,0.4);
+  }
+
+  @media (max-width: 500px) {
+    h1 { font-size: 2em; }
+    p { font-size: 1em; margin-bottom: 30px; }
+    button { font-size: 1.2em; padding: 12px 40px; }
+  }
+</style>
+</head>
+<body>
+
+<h1>🎤 音量維持ゲーム 🎯</h1>
+<p>マイクを使って、音量を目標範囲内にキープしよう！</p>
+<button id="startButton">スタート</button>
+
+<script>
+const startButton = document.getElementById('startButton');
+
+startButton.addEventListener('click', () => {
+  window.location.href = 'game.html';
+});
+</script>
+
+</body>
+</html>

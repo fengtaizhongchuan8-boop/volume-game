@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>音量維持ゲーム（ラウンド制）</title>
+<style>
+  body {
+    margin: 0;
+    font-family: 'Segoe UI', sans-serif;
+    background: linear-gradient(135deg, #74b9ff, #a29bfe);
+    color: white;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    text-align: center;
+    justify-content: center;
+  }
+
+  h1 { margin-top: 20px; font-size: 2.5em; text-shadow: 0 4px 10px rgba(0,0,0,0.4); }
+  p { font-size: 1.2em; margin: 5px; text-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+
+  #volumeBar {
+    width: 80%;
+    height: 30px;
+    background: #333;
+    border-radius: 5px;
+    margin: 10px auto;
+    overflow: hidden;
+  }
+  #volumeBarFill { width:0%; height:100%; background:limegreen; transition: width 0.1s, background-color 0.1s; }
+
+  button {
+    font-size: 1.3em;
+    padding: 12px 30px;
+    margin: 10px;
+    border: none;
+    border-radius: 30px;
+    cursor: pointer;
+    box-shadow: 0 6px 15px rgba(0,0,0,0.3);
+    transition: all 0.2s;
+  }
+  button:active { transform: scale(0.95); }
+  #allowMicButton { background: linear-gradient(90deg,#00cec9,#81ecec); color:white; }
+  #retryButton, #homeButton { background: linear-gradient(90deg,#fd79a8,#e84393); color:white; }
+  #endButtons { display: none; }
+
+  @media (max-width:500px){
+    h1 { font-size: 2em; }
+    button { font-size: 1.1em; padding: 10px 25px; }
+    #volumeBar { height: 25px; }
+  }
+</style>
+</head>
+<body>
+
+<h1>🎤 音量維持ゲーム 🎯</h1>
+
+<p id="volumeLevel">音量: 0 dB</p>
+<div id="volumeBar"><div id="volumeBarFill"></div></div>
+<p id="warningMessage"></p>
+
+<p id="scoreDisplay">スコア: 0</p>
+<p id="timerDisplay">残り時間: 0 秒</p>
+<p id="rangeDisplay">目標音量範囲: -25〜-15 dB</p>
+<p id="countdownDisplay"></p>
+
+<button id="allowMicButton">マイクを許可してゲーム開始</button>
+
+<div id="endButtons">
+  <button id="retryButton">リトライ</button>
+  <button id="homeButton">ホームに戻る</button>
+</div>
+
+<script>
+const volumeLevelElement = document.getElementById('volumeLevel');
+const volumeBarFill = document.getElementById('volumeBarFill');
+const warningMessage = document.getElementById('warningMessage');
+const countdownDisplay = document.getElementById('countdownDisplay');
+const scoreDisplay = document.getElementById('scoreDisplay');
+const timerDisplay = document.getElementById('timerDisplay');
+const rangeDisplay = document.getElementById('rangeDisplay');
+const allowMicButton = document.getElementById('allowMicButton');
+const endButtons = document.getElementById('endButtons');
+const retryButton = document.getElementById('retryButton');
+const homeButton = document.getElementById('homeButton');
+
+let score=0,timeLeft=30,gameRunning=false;
+let audioContext,analyser,microphone,javascriptNode;
+let gameTimer=null,rangeChangeTimer=null;
+let targetMinDb=-25,targetMaxDb=-15,baseRangeWidth=10,minRangeWidth=3;
+const roundsConfig=[{time:20,requiredScore:100},{time:15,requiredScore:120},{time:10,requiredScore:150}];
+let currentRound=0,roundScores=[];
+
+// 音量モニタリング
+async function startVolumeMonitor(stream){
+  audioContext=new (window.AudioContext||window.webkitAudioContext)();
+  await audioContext.resume();
+  microphone=audioContext.createMediaStreamSource(stream);
+  analyser=audioContext.createAnalyser();
+  analyser.fftSize=1024;
+  microphone.connect(analyser);
+
+  javascriptNode=audioContext.createScriptProcessor(2048,1,1);
+  javascriptNode.onaudioprocess=(e)=>{
+    if(!gameRunning)return;
+    const input=e.inputBuffer.getChannelData(0);
+    let sum=0;
+    for(let i=0;i<input.length;i++)sum+=input[i]*input[i];
+    const rms=Math.sqrt(sum/input.length);
+    const volumeDb=20*Math.log10(rms);
+    const barWidth=Math.max(0,Math.min(100,Math.round(volumeDb+100)));
+
+    volumeLevelElement.textContent=`音量: ${Math.round(volumeDb)} dB`;
+    volumeBarFill.style.width=barWidth+'%';
+
+    if(volumeDb>targetMinDb && volumeDb<targetMaxDb){
+      score+=1;
+      scoreDisplay.textContent=`ラウンド ${currentRound+1} スコア: ${score}`;
+      volumeBarFill.style.backgroundColor='#00bfff';
+      warningMessage.textContent='👍 いい音量です！';
+    }else if(volumeDb<=targetMinDb){
+      warningMessage.textContent='🔈 もう少し声を大きく！';
+      volumeBarFill.style.backgroundColor='limegreen';
+    }else if(volumeDb>=targetMaxDb){
+      warningMessage.textContent='🔊 音量が大きいです！少し抑えてください。';
+      volumeBarFill.style.backgroundColor='red';
+    }
+  };
+  analyser.connect(javascriptNode);
+  javascriptNode.connect(audioContext.destination);
+}
+
+function changeTargetRange(){
+  const progress=1-(timeLeft/roundsConfig[currentRound].time);
+  const currentWidth=baseRangeWidth-(baseRangeWidth-minRangeWidth)*progress;
+  const center=-30+Math.random()*20;
+  targetMinDb=center-currentWidth/2;
+  targetMaxDb=center+currentWidth/2;
+  rangeDisplay.textContent=`🎯 目標範囲: ${targetMinDb.toFixed(1)}〜${targetMaxDb.toFixed(1)} dB`;
+}
+
+function startRoundInternal(roundIndex,stream){
+  endButtons.style.display='none';
+  currentRound=roundIndex;
+  score=0;
+  timeLeft=roundsConfig[roundIndex].time;
+  gameRunning=true;
+  scoreDisplay.textContent=`ラウンド ${currentRound+1} スコア: 0`;
+  timerDisplay.textContent=`残り時間: ${timeLeft} 秒`;
+  warningMessage.textContent='🎮 スタート！音量をキープ！';
+  changeTargetRange();
+  startVolumeMonitor(stream);
+
+  gameTimer=setInterval(()=>{
+    timeLeft--;
+    timerDisplay.textContent=`残り時間: ${timeLeft} 秒`;
+    if(timeLeft<=0)endRound(stream);
+  },1000);
+
+  rangeChangeTimer=setInterval(changeTargetRange,5000);
+}
+
+function startRoundWithCountdown(roundIndex,stream){
+  let countdown=3;
+  countdownDisplay.textContent=`ラウンド ${roundIndex+1} 開始まで: ${countdown}秒`;
+  endButtons.style.display='none';
+  scoreDisplay.textContent='';
+  timerDisplay.textContent='';
+  warningMessage.textContent='';
+  rangeDisplay.textContent='';
+
+  const interval=setInterval(()=>{
+    countdown--;
+    if(countdown>0)countdownDisplay.textContent=`ラウンド ${roundIndex+1} 開始まで: ${countdown}秒`;
+    else{
+      clearInterval(interval);
+      countdownDisplay.textContent='';
+      startRoundInternal(roundIndex,stream);
+    }
+  },1000);
+}
+
+function endRound(stream){
+  gameRunning=false;
+  clearInterval(gameTimer);
+  clearInterval(rangeChangeTimer);
+  if(audioContext)audioContext.close();
+  roundScores.push(score);
+  const required=roundsConfig[currentRound].requiredScore;
+  endButtons.style.display='block';
+  if(score<required){
+    warningMessage.textContent=`💥 ラウンド ${currentRound+1} 失敗！必要: ${required}点 あなた: ${score}点`;
+    rangeDisplay.textContent='ゲームオーバー';
+  }else{
+    warningMessage.textContent=`🎉 ラウンド ${currentRound+1} クリア！スコア: ${score}点`;
+    if(currentRound+1<roundsConfig.length){
+      setTimeout(()=>startRoundWithCountdown(currentRound+1,stream),1000);
+    }else{
+      warningMessage.textContent=`🏆 ゲームクリア！最終スコア: ${score}点`;
+      rangeDisplay.textContent='ゲームクリア';
+    }
+  }
+}
+
+allowMicButton.addEventListener('click',async()=>{
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    allowMicButton.disabled=true;
+    warningMessage.textContent='マイクが許可されました！';
+    startRoundWithCountdown(0,stream);
+  }catch(err){
+    warningMessage.textContent='マイクの許可が必要です。';
+    console.error(err);
+  }
+});
+
+retryButton.addEventListener('click',()=>{
+  gameRunning=false;
+  clearInterval(gameTimer);
+  clearInterval(rangeChangeTimer);
+  if(audioContext)audioContext.close();
+  roundScores=[]; currentRound=0; score=0; timeLeft=0;
+  volumeLevelElement.textContent='音量: 0 dB';
+  volumeBarFill.style.width='0%';
+  volumeBarFill.style.backgroundColor='limegreen';
+  scoreDisplay.textContent='スコア: 0';
+  timerDisplay.textContent='残り時間: 0 秒';
+  rangeDisplay.textContent='目標音量範囲: -25〜-15 dB';
+  warningMessage.textContent='';
+  countdownDisplay.textContent='';
+  endButtons.style.display='none';
+  allowMicButton.disabled=false;
+});
+
+homeButton.addEventListener('click',()=>{window.location.href='home.html';});
+</script>
+
+</body>
+</html>
